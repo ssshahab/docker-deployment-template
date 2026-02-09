@@ -1,0 +1,70 @@
+# Ignore everything by default
+*
+
+# Allow specific directories and files
+!.env.example
+!.dockerignore
+!.gitignore
+!README.md
+
+# Docker files
+!docker/
+!docker/**
+
+# Scripts
+!scripts/
+!scripts/**
+
+# Documentation
+!docs/
+!docs/**
+
+# CI/CD
+!.github/
+!.github/**
+!.gitlab-ci.yml
+
+# Docker Compose
+!docker-compose*.yml
+
+# Node.js specific (adjust for your stack)
+node_modules/
+npm-debug.log
+yarn-error.log
+.npm
+
+# Environment files (never include actual .env)
+.env
+.env.local
+.env.*.local
+
+# Build outputs
+dist/
+build/
+.output/
+.next/
+out/
+
+# Logs
+logs/
+*.log
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Testing
+coverage/
+.nyc_output/
+
+# Temporary files
+tmp/
+temp/
+*.tmp

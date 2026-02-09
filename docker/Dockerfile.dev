@@ -1,0 +1,54 @@
+# Development Dockerfile
+# Optimized for fast rebuilds and development workflow
+
+FROM node:20-alpine
+
+# Install development tools
+RUN apk add --no-cache git
+
+WORKDIR /app
+
+# Copy package files
+COPY package*.json ./
+
+# Install all dependencies (including dev dependencies)
+RUN npm install
+# Or for pnpm: RUN npm install -g pnpm && pnpm install
+# Or for yarn: RUN yarn install
+
+# Copy source code
+COPY . .
+
+# Expose port
+EXPOSE 3000
+
+# Enable hot reload (adjust based on your framework)
+ENV CHOKIDAR_USEPOLLING=true
+
+# Start development server
+CMD ["npm", "run", "dev"]
+# Or: CMD ["pnpm", "dev"]
+# Or: CMD ["yarn", "dev"]
+
+
+# ================================
+# ALTERNATIVE: Python Development
+# ================================
+# FROM python:3.11-slim
+# 
+# WORKDIR /app
+# 
+# # Install development tools
+# RUN apt-get update && apt-get install -y --no-install-recommends \
+#     git \
+#     && rm -rf /var/lib/apt/lists/*
+# 
+# COPY requirements.txt requirements-dev.txt ./
+# RUN pip install --no-cache-dir -r requirements.txt -r requirements-dev.txt
+# 
+# COPY . .
+# 
+# EXPOSE 8000
+# 
+# # Enable auto-reload for FastAPI
+# CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]

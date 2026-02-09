@@ -1,0 +1,67 @@
+# .gitignore Template for Docker Projects
+
+# Environment files - NEVER commit actual .env!
+.env
+.env.*
+!.env.example
+
+# Dependencies
+node_modules/
+vendor/
+venv/
+__pycache__/
+
+# Build outputs
+dist/
+build/
+.output/
+.next/
+out/
+*.pyc
+*.pyo
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.project
+.classpath
+.settings/
+
+# Testing
+coverage/
+.nyc_output/
+.pytest_cache/
+.coverage
+
+# Temporary files
+tmp/
+temp/
+*.tmp
+*.bak
+*.swp
+
+# Docker
+.docker/
+
+# CI/CD
+.gitlab-ci-local/
+
+# Keep these important files!
+!.dockerignore
+!.gitignore
+!.env.example

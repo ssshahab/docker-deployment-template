@@ -1,0 +1,250 @@
+# GitLab CI/CD Pipeline Template
+# Supports staging and production deployments
+
+stages:
+  - build
+  - test
+  - deploy
+
+variables:
+  DOCKER_DRIVER: overlay2
+  DOCKER_TLS_CERTDIR: "/certs"
+  # Set these in GitLab CI/CD Variables:
+  # - DOCKER_REGISTRY (e.g., ghcr.io)
+  # - DOCKER_USERNAME
+  # - DOCKER_PASSWORD
+  # - SSH_PRIVATE_KEY
+  # - SERVER_HOST
+  # - SERVER_USER
+
+# ================================
+# Build Stage
+# ================================
+
+build:staging:
+  stage: build
+  image: docker:24
+  services:
+    - docker:24-dind
+  only:
+    - staging
+  script:
+    - echo "Building staging image..."
+    - docker login -u $DOCKER_USERNAME -p $DOCKER_PASSWORD $DOCKER_REGISTRY
+    - docker build -f docker/Dockerfile -t $DOCKER_REGISTRY/$CI_PROJECT_PATH:staging .
+    - docker push $DOCKER_REGISTRY/$CI_PROJECT_PATH:staging
+  tags:
+    - docker
+
+build:production:
+  stage: build
+  image: docker:24
+  services:
+    - docker:24-dind
+  only:
+    - main
+    - master
+  script:
+    - echo "Building production image..."
+    - docker login -u $DOCKER_USERNAME -p $DOCKER_PASSWORD $DOCKER_REGISTRY
+    - docker build -f docker/Dockerfile -t $DOCKER_REGISTRY/$CI_PROJECT_PATH:latest .
+    - docker build -f docker/Dockerfile -t $DOCKER_REGISTRY/$CI_PROJECT_PATH:$CI_COMMIT_SHA .
+    - docker push $DOCKER_REGISTRY/$CI_PROJECT_PATH:latest
+    - docker push $DOCKER_REGISTRY/$CI_PROJECT_PATH:$CI_COMMIT_SHA
+  tags:
+    - docker
+
+# ================================
+# Test Stage (Optional)
+# ================================
+
+test:lint:
+  stage: test
+  image: node:20-alpine
+  script:
+    - npm ci
+    - npm run lint
+  only:
+    - merge_requests
+    - staging
+    - main
+    - master
+
+test:unit:
+  stage: test
+  image: node:20-alpine
+  script:
+    - npm ci
+    - npm run test
+  coverage: '/All files[^|]*\|[^|]*\s+([\d\.]+)/'
+  artifacts:
+    reports:
+      coverage_report:
+        coverage_format: cobertura
+        path: coverage/cobertura-coverage.xml
+  only:
+    - merge_requests
+    - staging
+    - main
+    - master
+
+# ================================
+# Deploy Stage
+# ================================
+
+.deploy_template: &deploy_template
+  stage: deploy
+  image: alpine:latest
+  before_script:
+    # Install dependencies
+    - apk add --no-cache openssh-client
+    # Setup SSH
+    - eval $(ssh-agent -s)
+    - echo "$SSH_PRIVATE_KEY" | tr -d '\r' | ssh-add -
+    - mkdir -p ~/.ssh
+    - chmod 700 ~/.ssh
+    - ssh-keyscan -H $SERVER_HOST >> ~/.ssh/known_hosts
+    - chmod 644 ~/.ssh/known_hosts
+
+deploy:staging:
+  <<: *deploy_template
+  only:
+    - staging
+  environment:
+    name: staging
+    url: https://staging.example.com
+  variables:
+    DEPLOY_ENV: staging
+    CONTAINER_NAME: myapp-staging
+    IMAGE_TAG: staging
+  script:
+    - |
+      ssh $SERVER_USER@$SERVER_HOST << 'EOF'
+        set -e
+        
+        # Login to container registry
+        echo $DOCKER_PASSWORD | docker login -u $DOCKER_USERNAME --password-stdin $DOCKER_REGISTRY
+        
+        # Pull latest image
+        docker pull $DOCKER_REGISTRY/$CI_PROJECT_PATH:staging
+        
+        # Stop and remove old container
+        docker stop $CONTAINER_NAME || true
+        docker rm $CONTAINER_NAME || true
+        
+        # Run new container
+        docker run -d \
+          --name $CONTAINER_NAME \
+          --restart unless-stopped \
+          -p 3001:3000 \
+          --env-file /home/$SERVER_USER/.env.staging \
+          $DOCKER_REGISTRY/$CI_PROJECT_PATH:staging
+        
+        # Clean up old images
+        docker image prune -f
+        
+        # Verify container is running
+        sleep 5
+        docker ps | grep $CONTAINER_NAME
+        
+        echo "Deployment completed successfully!"
+      EOF
+
+deploy:production:
+  <<: *deploy_template
+  only:
+    - main
+    - master
+  when: manual  # Require manual approval for production
+  environment:
+    name: production
+    url: https://example.com
+  variables:
+    DEPLOY_ENV: production
+    CONTAINER_NAME: myapp-production
+    IMAGE_TAG: latest
+  script:
+    - |
+      ssh $SERVER_USER@$SERVER_HOST << 'EOF'
+        set -e
+        
+        # Login to container registry
+        echo $DOCKER_PASSWORD | docker login -u $DOCKER_USERNAME --password-stdin $DOCKER_REGISTRY
+        
+        # Pull latest image
+        docker pull $DOCKER_REGISTRY/$CI_PROJECT_PATH:latest
+        
+        # Create backup of current container (optional)
+        docker commit $CONTAINER_NAME ${CONTAINER_NAME}-backup || true
+        
+        # Stop and remove old container
+        docker stop $CONTAINER_NAME || true
+        docker rm $CONTAINER_NAME || true
+        
+        # Run new container
+        docker run -d \
+          --name $CONTAINER_NAME \
+          --restart unless-stopped \
+          -p 3000:3000 \
+          --env-file /home/$SERVER_USER/.env.production \
+          $DOCKER_REGISTRY/$CI_PROJECT_PATH:latest
+        
+        # Wait for health check
+        echo "Waiting for application to be healthy..."
+        for i in {1..30}; do
+          if docker ps | grep -q "$CONTAINER_NAME.*healthy"; then
+            echo "Application is healthy!"
+            break
+          fi
+          echo "Attempt $i/30: Waiting..."
+          sleep 2
+        done
+        
+        # Verify deployment
+        docker ps | grep $CONTAINER_NAME
+        
+        # Clean up old images (keep last 3)
+        docker images | grep $CI_PROJECT_PATH | tail -n +4 | awk '{print $3}' | xargs -r docker rmi || true
+        
+        echo "Production deployment completed successfully!"
+      EOF
+
+# ================================
+# Rollback (Manual Job)
+# ================================
+
+rollback:production:
+  stage: deploy
+  image: alpine:latest
+  when: manual
+  only:
+    - main
+    - master
+  before_script:
+    - apk add --no-cache openssh-client
+    - eval $(ssh-agent -s)
+    - echo "$SSH_PRIVATE_KEY" | tr -d '\r' | ssh-add -
+    - mkdir -p ~/.ssh
+    - chmod 700 ~/.ssh
+    - ssh-keyscan -H $SERVER_HOST >> ~/.ssh/known_hosts
+  script:
+    - |
+      ssh $SERVER_USER@$SERVER_HOST << 'EOF'
+        set -e
+        
+        echo "Rolling back to previous version..."
+        
+        # Stop current container
+        docker stop myapp-production
+        docker rm myapp-production
+        
+        # Restore from backup
+        docker run -d \
+          --name myapp-production \
+          --restart unless-stopped \
+          -p 3000:3000 \
+          --env-file /home/$SERVER_USER/.env.production \
+          myapp-production-backup
+        
+        echo "Rollback completed!"
+      EOF

@@ -1,0 +1,69 @@
+version: '3.8'
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.dev
+    container_name: ${APP_NAME:-myapp}-dev
+    
+    ports:
+      - "${PORT:-3000}:3000"
+    
+    environment:
+      - NODE_ENV=development
+      - PORT=${PORT:-3000}
+      - CHOKIDAR_USEPOLLING=true
+    
+    env_file:
+      - .env
+    
+    volumes:
+      # Mount source code for hot reload
+      - ./src:/app/src
+      - ./public:/app/public
+      # Prevent node_modules from being overwritten
+      - /app/node_modules
+    
+    networks:
+      - dev_network
+    
+    # Development doesn't need strict health checks
+    # but can be useful for debugging
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:3000"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  # Development database (optional)
+  # db:
+  #   image: postgres:15-alpine
+  #   container_name: ${APP_NAME:-myapp}-dev-db
+  #   environment:
+  #     POSTGRES_DB: ${DB_NAME:-myapp_dev}
+  #     POSTGRES_USER: ${DB_USER:-postgres}
+  #     POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres}
+  #   ports:
+  #     - "5432:5432"
+  #   volumes:
+  #     - dev_db_data:/var/lib/postgresql/data
+  #   networks:
+  #     - dev_network
+
+  # Development Redis (optional)
+  # redis:
+  #   image: redis:7-alpine
+  #   container_name: ${APP_NAME:-myapp}-dev-redis
+  #   ports:
+  #     - "6379:6379"
+  #   networks:
+  #     - dev_network
+
+networks:
+  dev_network:
+    driver: bridge
+
+# volumes:
+#   dev_db_data:
